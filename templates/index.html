@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>스마트 화장실 환풍 시스템</title>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            font-family: "Segoe UI", Arial, sans-serif;
+            background: #f5f5f5;
+            margin: 0;
+            padding: 20px;
+        }
+        .wrapper {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .status-panel {
+            background: #ffffff;
+            border: 1px solid #ccc;
+            height: 140px;
+            margin-bottom: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        .status-title {
+            font-size: 18px;
+            margin-bottom: 8px;
+        }
+        .status-values {
+            font-size: 15px;
+            color: #444;
+            text-align: center;
+        }
+        .status-values span {
+            margin: 0 8px;
+            display: inline-block;
+        }
+        .controls {
+            display: flex;
+            align-items: flex-start;
+            gap: 40px;
+            margin-bottom: 30px;
+        }
+        .circle-buttons {
+            display: flex;
+            gap: 16px;
+        }
+        .circle-form {
+            display: inline-block;
+        }
+        .circle-btn {
+            width: 90px;
+            height: 90px;
+            border-radius: 50%;
+            border: none;
+            font-size: 18px;
+            color: #ffffff;
+            cursor: pointer;
+        }
+        .circle-off { background: #f1a4a4; }
+        .circle-on  { background: #8fc4f8; }
+        .circle-btn.disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .mode-area {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            flex: 1;
+        }
+        .mode-buttons {
+            display: flex;
+            gap: 6px;
+        }
+        .mode-form {
+            display: inline-block;
+        }
+        .mode-btn {
+            min-width: 110px;
+            padding: 10px 16px;
+            border: 1px solid #999;
+            font-size: 14px;
+            cursor: pointer;
+            background: #eee;
+        }
+        .mode-auto   { background: #a9d96f; }
+        .mode-timer  { background: #a8c7ff; }
+        .mode-manual { background: #ffc86d; }
+        .mode-btn.active {
+            border: 2px solid #333;
+            font-weight: bold;
+        }
+        .mode-info {
+            font-size: 13px;
+            color: #555;
+        }
+        .timer-form {
+            font-size: 13px;
+            margin-top: 4px;
+        }
+        .timer-form input {
+            width: 40px;
+            padding: 2px 4px;
+            font-size: 13px;
+        }
+        .timer-form button {
+            padding: 4px 8px;
+            font-size: 13px;
+            margin-left: 4px;
+        }
+        .log-panel {
+            background: #ffffff;
+            border: 1px solid #ddd;
+            padding: 12px 16px;
+            margin-top: 20px;
+        }
+        .log-title {
+            font-weight: bold;
+            margin-bottom: 6px;
+        }
+        .log-desc {
+            font-size: 13px;
+            color: #666;
+            margin-bottom: 6px;
+        }
+        .log-list {
+            font-size: 13px;
+            padding-left: 20px;
+        }
+        .charts-wrapper {
+            margin-top: 20px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .chart-card {
+            background: #ffffff;
+            border: 1px solid #ddd;
+            padding: 10px;
+        }
+        .chart-title {
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+        canvas {
+            width: 100%;
+            height: 240px;
+        }
+    </style>
+</head>
+<body>
+<div class="wrapper">
+
+    <!-- 상태 패널 -->
+    <div class="status-panel">
+        <div class="status-title">
+            스마트 화장실 환풍 시스템 상태
+        </div>
+        <div class="status-values" id="status-text">
+            <span>모드: <strong id="s-mode">{{ mode }}</strong></span>
+            <span>팬: <strong id="s-fan">{{ 'ON' if fan else 'OFF' }}</strong></span>
+            <span>습도: <strong id="s-humi">{{ humi }} %</strong></span>
+            <span>온도: <strong id="s-temp">{{ temp }} ℃</strong></span>
+            <span>거리: <strong id="s-dist">{{ dist }} cm</strong></span>
+            <span>조도: <strong id="s-light">{{ light }}</strong></span>
+            <span>타이머: <strong id="s-timer">{{ timer_range }}</strong></span>
+        </div>
+    </div>
+
+    <!-- 컨트롤 영역 -->
+    <div class="controls">
+
+        <!-- 팬 ON/OFF -->
+        <div class="circle-buttons">
+            <form class="circle-form" method="POST" action="{{ url_for('fan_off_route') }}">
+                <button
+                    class="circle-btn circle-off {% if mode != 'MANUAL' %}disabled{% endif %}"
+                    {% if mode != 'MANUAL' %}disabled{% endif %}>
+                    끄기
+                </button>
+            </form>
+
+            <form class="circle-form" method="POST" action="{{ url_for('fan_on_route') }}">
+                <button
+                    class="circle-btn circle-on {% if mode != 'MANUAL' %}disabled{% endif %}"
+                    {% if mode != 'MANUAL' %}disabled{% endif %}>
+                    켜기
+                </button>
+            </form>
+        </div>
+
+        <!-- 모드 선택 + 타이머 -->
+        <div class="mode-area">
+
+            <div class="mode-buttons">
+                <form class="mode-form" method="POST" action="{{ url_for('mode_auto') }}">
+                    <button
+                        class="mode-btn mode-auto {% if mode == 'AUTO' %}active{% endif %}">
+                        자동 모드
+                    </button>
+                </form>
+
+                <form class="mode-form" method="POST" action="{{ url_for('mode_timer') }}">
+                    <button
+                        class="mode-btn mode-timer {% if mode == 'TIMER' %}active{% endif %}">
+                        타이머 모드
+                    </button>
+                </form>
+
+                <form class="mode-form" method="POST" action="{{ url_for('mode_manual') }}">
+                    <button
+                        class="mode-btn mode-manual {% if mode == 'MANUAL' %}active{% endif %}">
+                        수동 모드
+                    </button>
+                </form>
+            </div>
+
+            <div class="mode-info">
+                현재 모드: <strong id="info-mode">{{ mode }}</strong>
+                {% if mode == 'AUTO' %}
+                    – 습도 + 인체 감지 기반 자동 환풍
+                {% elif mode == 'TIMER' %}
+                    – 설정된 시간 구간에만 환풍
+                {% elif mode == 'MANUAL' %}
+                    – 물리버튼/웹에서 직접 팬 조작
+                {% elif mode == 'IDLE' %}
+                    – 대기 상태 (센서 모니터링)
+                {% endif %}
+            </div>
+
+            {% if mode == 'TIMER' %}
+                <form class="timer-form" method="POST" action="{{ url_for('timer_set') }}">
+                    시작:
+                    <input type="number" name="start_h" min="0" max="23" required>
+                    :
+                    <input type="number" name="start_m" min="0" max="59" required>
+                    &nbsp;~ 종료:
+                    <input type="number" name="end_h" min="0" max="23" required>
+                    :
+                    <input type="number" name="end_m" min="0" max="59" required>
+                    <button type="submit">설정</button>
+                </form>
+                <div class="mode-info">
+                    * 조이스틱(MID)으로도 TIMER 시간을 다시 설정할 수 있습니다.
+                </div>
+            {% else %}
+                <div class="mode-info">
+                    * 타이머 시간 변경은 타이머 모드에서 가능합니다.
+                </div>
+            {% endif %}
+
+        </div>
+    </div>
+
+    <!-- 그래프 2개 -->
+    <div class="charts-wrapper">
+        <div class="chart-card">
+            <div class="chart-title">습도(%) 실시간 그래프</div>
+            <canvas id="humiChart"></canvas>
+        </div>
+
+        <div class="chart-card">
+            <div class="chart-title">조도 값 실시간 그래프</div>
+            <canvas id="lightChart"></canvas>
+        </div>
+    </div>
+
+    <!-- 로그 -->
+    <div class="log-panel">
+        <div class="log-title">동작 로그</div>
+        <div class="log-desc">
+            최근 60개의 이벤트가 기록됩니다.
+        </div>
+        <ul class="log-list" id="log-list">
+            {% if logs and logs|length > 0 %}
+                {% for line in logs %}
+                    <li>{{ line }}</li>
+                {% endfor %}
+            {% else %}
+                <li>아직 로그가 없습니다.</li>
+            {% endif %}
+        </ul>
+    </div>
+
+</div>
+
+<!-- 실시간 갱신 JS (static/dashboard.js) -->
+<script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+
+</body>
+</html>
